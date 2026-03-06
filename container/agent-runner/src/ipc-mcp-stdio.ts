@@ -11,9 +11,12 @@ import fs from 'fs';
 import path from 'path';
 import { CronExpressionParser } from 'cron-parser';
 
+import crypto from 'crypto';
+
 const IPC_DIR = '/workspace/ipc';
 const MESSAGES_DIR = path.join(IPC_DIR, 'messages');
 const TASKS_DIR = path.join(IPC_DIR, 'tasks');
+const MEDIA_DIR = path.join(IPC_DIR, 'media');
 
 // Context from environment variables (set by the agent runner)
 const chatJid = process.env.NANOCLAW_CHAT_JID!;
@@ -59,6 +62,60 @@ server.tool(
     writeIpcFile(MESSAGES_DIR, data);
 
     return { content: [{ type: 'text' as const, text: 'Message sent.' }] };
+  },
+);
+
+server.tool(
+  'send_media',
+  'Send an image, video, audio, document, or sticker to the chat. The file must exist in the container filesystem.',
+  {
+    file_path: z.string().describe('Absolute path to the media file in the container'),
+    media_type: z.enum(['image', 'audio', 'video', 'document', 'sticker']).describe('Type of media to send'),
+    caption: z.string().optional().describe('Optional caption for the media'),
+    file_name: z.string().optional().describe('Display filename (for documents)'),
+  },
+  async (args) => {
+    if (!fs.existsSync(args.file_path)) {
+      return {
+        content: [{ type: 'text' as const, text: `File not found: ${args.file_path}` }],
+        isError: true,
+      };
+    }
+
+    // Copy file to IPC media staging area
+    fs.mkdirSync(MEDIA_DIR, { recursive: true });
+    const ext = path.extname(args.file_path) || '.bin';
+    const stagingName = `${crypto.randomUUID()}${ext}`;
+    const stagingPath = path.join(MEDIA_DIR, stagingName);
+    fs.copyFileSync(args.file_path, stagingPath);
+
+    // Determine MIME type from extension
+    const mimeMap: Record<string, string> = {
+      '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png',
+      '.webp': 'image/webp', '.gif': 'image/gif',
+      '.mp4': 'video/mp4', '.mov': 'video/quicktime',
+      '.ogg': 'audio/ogg', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4',
+      '.pdf': 'application/pdf', '.docx': 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      '.xlsx': 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      '.txt': 'text/plain',
+    };
+    const mimeType = mimeMap[ext.toLowerCase()] || 'application/octet-stream';
+
+    const data = {
+      type: 'media',
+      chatJid,
+      mediaType: args.media_type,
+      filePath: `/workspace/ipc/media/${stagingName}`,
+      mimeType,
+      caption: args.caption || undefined,
+      fileName: args.file_name || (args.media_type === 'document' ? path.basename(args.file_path) : undefined),
+      groupFolder,
+      timestamp: new Date().toISOString(),
+    };
+
+    writeIpcFile(MESSAGES_DIR, data);
+
+    return { content: [{ type: 'text' as const, text: `Media staged and send requested (${args.media_type}: ${path.basename(args.file_path)})` }] };
   },
 );
 

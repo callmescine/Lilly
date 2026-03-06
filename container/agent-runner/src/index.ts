@@ -27,6 +27,7 @@ interface ContainerInput {
   isMain: boolean;
   isScheduledTask?: boolean;
   assistantName?: string;
+  model?: string;
   secrets?: Record<string, string>;
 }
 
@@ -53,6 +54,50 @@ interface SDKUserMessage {
   message: { role: 'user'; content: string };
   parent_tool_use_id: null;
   session_id: string;
+}
+
+const MCPORTER_CREDENTIALS_PATH = '/home/node/.mcporter/credentials.json';
+
+interface McporterCredentials {
+  version: number;
+  entries: Record<string, {
+    serverName: string;
+    serverUrl: string;
+    tokens: { access_token: string; token_type: string };
+  }>;
+}
+
+function getSwiggyMcpServers(): Record<string, { type: 'http'; url: string; headers: Record<string, string> }> {
+  const servers: Record<string, { type: 'http'; url: string; headers: Record<string, string> }> = {};
+  const swiggyConfigs = [
+    { name: 'swiggy-food', url: 'https://mcp.swiggy.com/food' },
+    { name: 'swiggy-instamart', url: 'https://mcp.swiggy.com/im' },
+    { name: 'swiggy-dineout', url: 'https://mcp.swiggy.com/dineout' },
+  ];
+
+  try {
+    if (!fs.existsSync(MCPORTER_CREDENTIALS_PATH)) {
+      log('MCPorter credentials not found, Swiggy MCP servers unavailable');
+      return servers;
+    }
+    const creds: McporterCredentials = JSON.parse(fs.readFileSync(MCPORTER_CREDENTIALS_PATH, 'utf-8'));
+
+    for (const config of swiggyConfigs) {
+      // Find the matching entry by serverName
+      const entry = Object.values(creds.entries).find(e => e.serverName === config.name);
+      if (entry?.tokens?.access_token) {
+        servers[config.name] = {
+          type: 'http' as const,
+          url: config.url,
+          headers: { Authorization: `Bearer ${entry.tokens.access_token}` },
+        };
+      }
+    }
+    log(`Loaded ${Object.keys(servers).length} Swiggy MCP servers with OAuth tokens`);
+  } catch (err) {
+    log(`Failed to load Swiggy OAuth tokens: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  return servers;
 }
 
 const IPC_INPUT_DIR = '/workspace/ipc/input';
@@ -414,9 +459,13 @@ async function runQuery(
     log(`Additional directories: ${extraDirs.join(', ')}`);
   }
 
+  const model = containerInput.model || 'sonnet';
+  log(`Using model: ${model}`);
+
   for await (const message of query({
     prompt: stream,
     options: {
+      model,
       cwd: '/workspace/group',
       additionalDirectories: extraDirs.length > 0 ? extraDirs : undefined,
       resume: sessionId,
@@ -432,13 +481,23 @@ async function runQuery(
         'TeamCreate', 'TeamDelete', 'SendMessage',
         'TodoWrite', 'ToolSearch', 'Skill',
         'NotebookEdit',
-        'mcp__nanoclaw__*'
+        'mcp__nanoclaw__*',
+        'mcp__gmail__*',
+        'mcp__swiggy_food__*',
+        'mcp__swiggy_instamart__*',
+        'mcp__swiggy_dineout__*',
+        'mcp__blinkit__*'
       ],
       env: sdkEnv,
       permissionMode: 'bypassPermissions',
       allowDangerouslySkipPermissions: true,
       settingSources: ['project', 'user'],
       mcpServers: {
+        ...getSwiggyMcpServers(),
+        gmail: {
+          command: 'npx',
+          args: ['-y', '@gongrzhe/server-gmail-autoauth-mcp'],
+        },
         nanoclaw: {
           command: 'node',
           args: [mcpServerPath],
@@ -446,6 +505,14 @@ async function runQuery(
             NANOCLAW_CHAT_JID: containerInput.chatJid,
             NANOCLAW_GROUP_FOLDER: containerInput.groupFolder,
             NANOCLAW_IS_MAIN: containerInput.isMain ? '1' : '0',
+          },
+        },
+        blinkit: {
+          command: '/opt/blinkit-mcp/.venv/bin/python',
+          args: ['/opt/blinkit-mcp/main.py'],
+          env: {
+            HEADLESS: 'true',
+            HOME: '/home/node',
           },
         },
       },

@@ -11,12 +11,14 @@ import {
 } from './config.js';
 import { AvailableGroup } from './container-runner.js';
 import { createTask, deleteTask, getTaskById, updateTask } from './db.js';
+import { resolveGroupIpcPath } from './group-folder.js';
 import { isValidGroupFolder } from './group-folder.js';
 import { logger } from './logger.js';
-import { RegisteredGroup } from './types.js';
+import { OutboundMedia, RegisteredGroup } from './types.js';
 
 export interface IpcDeps {
   sendMessage: (jid: string, text: string) => Promise<void>;
+  sendMedia: (jid: string, media: OutboundMedia) => Promise<void>;
   registeredGroups: () => Record<string, RegisteredGroup>;
   registerGroup: (jid: string, group: RegisteredGroup) => void;
   syncGroupMetadata: (force: boolean) => Promise<void>;
@@ -88,6 +90,38 @@ export function startIpcWatcher(deps: IpcDeps): void {
                   logger.warn(
                     { chatJid: data.chatJid, sourceGroup },
                     'Unauthorized IPC message attempt blocked',
+                  );
+                }
+              } else if (data.type === 'media' && data.chatJid && data.mediaType && data.filePath) {
+                const targetGroup = registeredGroups[data.chatJid];
+                if (
+                  isMain ||
+                  (targetGroup && targetGroup.folder === sourceGroup)
+                ) {
+                  // Translate container path to host path
+                  const groupIpcDir = resolveGroupIpcPath(sourceGroup);
+                  const hostPath = data.filePath.replace(
+                    /^\/workspace\/ipc\/media\//,
+                    path.join(groupIpcDir, 'media') + '/',
+                  );
+                  const mediaBuffer = fs.readFileSync(hostPath);
+                  await deps.sendMedia(data.chatJid, {
+                    type: data.mediaType,
+                    data: mediaBuffer,
+                    mimeType: data.mimeType,
+                    caption: data.caption,
+                    fileName: data.fileName,
+                  });
+                  // Clean up staging file
+                  try { fs.unlinkSync(hostPath); } catch { /* ignore */ }
+                  logger.info(
+                    { chatJid: data.chatJid, sourceGroup, mediaType: data.mediaType },
+                    'IPC media sent',
+                  );
+                } else {
+                  logger.warn(
+                    { chatJid: data.chatJid, sourceGroup },
+                    'Unauthorized IPC media attempt blocked',
                   );
                 }
               }

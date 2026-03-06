@@ -6,6 +6,8 @@ import makeWASocket, {
   Browsers,
   DisconnectReason,
   WASocket,
+  WAMessage,
+  downloadMediaMessage,
   fetchLatestWaWebVersion,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
@@ -14,6 +16,7 @@ import makeWASocket, {
 import {
   ASSISTANT_HAS_OWN_NUMBER,
   ASSISTANT_NAME,
+  GROUPS_DIR,
   STORE_DIR,
 } from '../config.js';
 import { getLastGroupSync, setLastGroupSync, updateChatName } from '../db.js';
@@ -22,10 +25,48 @@ import {
   Channel,
   OnInboundMessage,
   OnChatMetadata,
+  OutboundMedia,
   RegisteredGroup,
 } from '../types.js';
 
 const GROUP_SYNC_INTERVAL_MS = 24 * 60 * 60 * 1000; // 24 hours
+
+const MIME_EXT_MAP: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/webp': 'webp',
+  'image/gif': 'gif',
+  'video/mp4': 'mp4',
+  'audio/ogg; codecs=opus': 'ogg',
+  'audio/ogg': 'ogg',
+  'audio/mpeg': 'mp3',
+  'audio/mp4': 'm4a',
+  'application/pdf': 'pdf',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
+  'text/plain': 'txt',
+};
+
+function mimeToExt(mime: string): string {
+  return MIME_EXT_MAP[mime] || mime.split('/').pop()?.replace(/[^a-z0-9]/g, '') || 'bin';
+}
+
+type MediaType = 'image' | 'audio' | 'video' | 'document' | 'sticker';
+
+function detectMediaType(msg: WAMessage): { type: MediaType; mime: string; fileName?: string } | null {
+  const m = msg.message;
+  if (!m) return null;
+  if (m.imageMessage) return { type: 'image', mime: m.imageMessage.mimetype || 'image/jpeg' };
+  if (m.videoMessage) return { type: 'video', mime: m.videoMessage.mimetype || 'video/mp4' };
+  if (m.audioMessage) return { type: 'audio', mime: m.audioMessage.mimetype || 'audio/ogg; codecs=opus' };
+  if (m.stickerMessage) return { type: 'sticker', mime: m.stickerMessage.mimetype || 'image/webp' };
+  if (m.documentMessage) return { type: 'document', mime: m.documentMessage.mimetype || 'application/octet-stream', fileName: m.documentMessage.fileName || undefined };
+  if (m.documentWithCaptionMessage?.message?.documentMessage) {
+    const doc = m.documentWithCaptionMessage.message.documentMessage;
+    return { type: 'document', mime: doc.mimetype || 'application/octet-stream', fileName: doc.fileName || undefined };
+  }
+  return null;
+}
 
 export interface WhatsAppChannelOpts {
   onMessage: OnInboundMessage;
@@ -195,15 +236,56 @@ export class WhatsAppChannel implements Channel {
         // Only deliver full message for registered groups
         const groups = this.opts.registeredGroups();
         if (groups[chatJid]) {
-          const content =
+          let content =
             msg.message?.conversation ||
             msg.message?.extendedTextMessage?.text ||
             msg.message?.imageMessage?.caption ||
             msg.message?.videoMessage?.caption ||
+            msg.message?.documentWithCaptionMessage?.message?.documentMessage?.caption ||
             '';
 
-          // Skip protocol messages with no text content (encryption keys, read receipts, etc.)
-          if (!content) continue;
+          // Detect media
+          const mediaInfo = detectMediaType(msg);
+
+          // Skip protocol messages with no text content AND no media
+          if (!content && !mediaInfo) continue;
+
+          // Download and save media if present
+          let mediaPath: string | undefined;
+          let mediaMimeType: string | undefined;
+          let mediaFileName: string | undefined;
+          if (mediaInfo) {
+            try {
+              const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
+                logger,
+                reuploadRequest: this.sock.updateMediaMessage,
+              });
+              const ext = mimeToExt(mediaInfo.mime);
+              const date = new Date().toISOString().split('T')[0];
+              const filename = `${date}-${msg.key.id || Date.now()}.${ext}`;
+              const groupFolder = groups[chatJid].folder;
+              const mediaDir = path.join(GROUPS_DIR, groupFolder, 'media');
+              fs.mkdirSync(mediaDir, { recursive: true });
+              fs.writeFileSync(path.join(mediaDir, filename), buffer);
+              mediaPath = `/workspace/group/media/${filename}`;
+              mediaMimeType = mediaInfo.mime;
+              mediaFileName = mediaInfo.fileName;
+              logger.info({ chatJid, mediaType: mediaInfo.type, filename }, 'Media downloaded');
+            } catch (err) {
+              logger.error({ chatJid, mediaType: mediaInfo.type, err }, 'Failed to download media');
+            }
+
+            // For media-only messages (no caption), set a descriptor
+            if (!content) {
+              if (mediaInfo.type === 'document' && mediaInfo.fileName) {
+                content = `[document: ${mediaInfo.fileName}]`;
+              } else if (mediaInfo.type === 'audio') {
+                content = '[voice message]';
+              } else {
+                content = `[${mediaInfo.type}]`;
+              }
+            }
+          }
 
           const sender = msg.key.participant || msg.key.remoteJid || '';
           const senderName = msg.pushName || sender.split('@')[0];
@@ -226,6 +308,10 @@ export class WhatsAppChannel implements Channel {
             timestamp,
             is_from_me: fromMe,
             is_bot_message: isBotMessage,
+            media_type: mediaInfo?.type,
+            media_path: mediaPath,
+            media_mime_type: mediaMimeType,
+            media_file_name: mediaFileName,
           });
         }
       }
@@ -260,6 +346,24 @@ export class WhatsAppChannel implements Channel {
         'Failed to send, message queued',
       );
     }
+  }
+
+  async sendMedia(jid: string, media: OutboundMedia): Promise<void> {
+    const prefixed = (text: string) =>
+      ASSISTANT_HAS_OWN_NUMBER ? text : `${ASSISTANT_NAME}: ${text}`;
+
+    // Build the message content object dynamically based on media type.
+    // Cast to `any` because Baileys' AnyMessageContent is a discriminated union
+    // and we construct the shape at runtime from the media type string.
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const msgContent: any = {};
+    msgContent[media.type] = media.data;
+    if (media.mimeType) msgContent.mimetype = media.mimeType;
+    if (media.caption) msgContent.caption = prefixed(media.caption);
+    if (media.fileName) msgContent.fileName = media.fileName;
+
+    await this.sock.sendMessage(jid, msgContent);
+    logger.info({ jid, type: media.type, size: media.data.length }, 'Media sent');
   }
 
   isConnected(): boolean {

@@ -10,10 +10,12 @@ export function escapeXml(s: string): string {
 }
 
 export function formatMessages(messages: NewMessage[]): string {
-  const lines = messages.map(
-    (m) =>
-      `<message sender="${escapeXml(m.sender_name)}" time="${m.timestamp}">${escapeXml(m.content)}</message>`,
-  );
+  const lines = messages.map((m) => {
+    let attrs = `sender="${escapeXml(m.sender_name)}" time="${m.timestamp}"`;
+    if (m.media_type) attrs += ` media_type="${escapeXml(m.media_type)}"`;
+    if (m.media_path) attrs += ` media_path="${escapeXml(m.media_path)}"`;
+    return `<message ${attrs}>${escapeXml(m.content)}</message>`;
+  });
   return `<messages>\n${lines.join('\n')}\n</messages>`;
 }
 

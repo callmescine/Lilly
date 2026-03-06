@@ -30,6 +30,7 @@ export interface AllowedRoot {
 export interface ContainerConfig {
   additionalMounts?: AdditionalMount[];
   timeout?: number; // Default: 300000 (5 minutes)
+  model?: string; // Claude model (e.g. 'sonnet', 'opus', 'haiku'). Default: 'sonnet'
 }
 
 export interface RegisteredGroup {
@@ -50,6 +51,10 @@ export interface NewMessage {
   timestamp: string;
   is_from_me?: boolean;
   is_bot_message?: boolean;
+  media_type?: 'image' | 'audio' | 'video' | 'document' | 'sticker';
+  media_path?: string;
+  media_mime_type?: string;
+  media_file_name?: string;
 }
 
 export interface ScheduledTask {
@@ -87,6 +92,16 @@ export interface Channel {
   disconnect(): Promise<void>;
   // Optional: typing indicator. Channels that support it implement it.
   setTyping?(jid: string, isTyping: boolean): Promise<void>;
+  // Optional: send media (images, videos, documents, etc.)
+  sendMedia?(jid: string, media: OutboundMedia): Promise<void>;
+}
+
+export interface OutboundMedia {
+  type: 'image' | 'audio' | 'video' | 'document' | 'sticker';
+  data: Buffer;
+  mimeType?: string;
+  caption?: string;
+  fileName?: string;
 }
 
 // Callback type that channels use to deliver inbound messages

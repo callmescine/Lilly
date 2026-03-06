@@ -4,6 +4,7 @@
  */
 import { ChildProcess, exec, spawn } from 'child_process';
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 
 import {
@@ -38,6 +39,7 @@ export interface ContainerInput {
   isMain: boolean;
   isScheduledTask?: boolean;
   assistantName?: string;
+  model?: string;
   secrets?: Record<string, string>;
 }
 
@@ -87,17 +89,17 @@ function buildVolumeMounts(
       containerPath: '/workspace/group',
       readonly: false,
     });
+  }
 
-    // Global memory directory (read-only for non-main)
-    // Only directory mounts are supported, not file mounts
-    const globalDir = path.join(GROUPS_DIR, 'global');
-    if (fs.existsSync(globalDir)) {
-      mounts.push({
-        hostPath: globalDir,
-        containerPath: '/workspace/global',
-        readonly: true,
-      });
-    }
+  // Global memory directory (read-only for all groups including main)
+  // Claude Code discovers CLAUDE.md here via CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD
+  const globalDir = path.join(GROUPS_DIR, 'global');
+  if (fs.existsSync(globalDir)) {
+    mounts.push({
+      hostPath: globalDir,
+      containerPath: '/workspace/global',
+      readonly: true,
+    });
   }
 
   // Per-group Claude sessions directory (isolated from other groups)
@@ -150,12 +152,56 @@ function buildVolumeMounts(
     readonly: false,
   });
 
+  // Gmail OAuth credentials (read-write so MCP server can refresh tokens)
+  const homeDir = os.homedir();
+  const gmailDir = path.join(homeDir, '.gmail-mcp');
+  if (fs.existsSync(gmailDir)) {
+    mounts.push({
+      hostPath: gmailDir,
+      containerPath: '/home/node/.gmail-mcp',
+      readonly: false,
+    });
+  }
+
+  // gogcli credentials (read-only, used for Google Workspace API access)
+  // macOS stores in ~/Library/Application Support/gogcli/, Linux in ~/.config/gogcli/
+  const gogDirMac = path.join(homeDir, 'Library', 'Application Support', 'gogcli');
+  const gogDirLinux = path.join(homeDir, '.config', 'gogcli');
+  const gogDir = fs.existsSync(gogDirMac) ? gogDirMac : gogDirLinux;
+  if (fs.existsSync(gogDir)) {
+    mounts.push({
+      hostPath: gogDir,
+      containerPath: '/home/node/.config/gogcli',
+      readonly: true,
+    });
+  }
+
+  // Blinkit MCP auth state (read-write so login persists between sessions)
+  const blinkitDir = path.join(DATA_DIR, 'sessions', group.folder, '.blinkit_mcp');
+  fs.mkdirSync(path.join(blinkitDir, 'cookies'), { recursive: true });
+  mounts.push({
+    hostPath: blinkitDir,
+    containerPath: '/home/node/.blinkit_mcp',
+    readonly: false,
+  });
+
+  // MCPorter OAuth credentials (read-only, used for Swiggy MCP auth)
+  const mcporterDir = path.join(homeDir, '.mcporter');
+  if (fs.existsSync(mcporterDir)) {
+    mounts.push({
+      hostPath: mcporterDir,
+      containerPath: '/home/node/.mcporter',
+      readonly: true,
+    });
+  }
+
   // Per-group IPC namespace: each group gets its own IPC directory
   // This prevents cross-group privilege escalation via IPC
   const groupIpcDir = resolveGroupIpcPath(group.folder);
   fs.mkdirSync(path.join(groupIpcDir, 'messages'), { recursive: true });
   fs.mkdirSync(path.join(groupIpcDir, 'tasks'), { recursive: true });
   fs.mkdirSync(path.join(groupIpcDir, 'input'), { recursive: true });
+  fs.mkdirSync(path.join(groupIpcDir, 'media'), { recursive: true });
   mounts.push({
     hostPath: groupIpcDir,
     containerPath: '/workspace/ipc',
@@ -204,7 +250,7 @@ function buildVolumeMounts(
  * Secrets are never written to disk or mounted as files.
  */
 function readSecrets(): Record<string, string> {
-  return readEnvFile(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY']);
+  return readEnvFile(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'TENOR_API_KEY', 'GOG_KEYRING_PASSWORD']);
 }
 
 function buildContainerArgs(
