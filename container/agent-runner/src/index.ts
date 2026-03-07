@@ -70,9 +70,9 @@ interface McporterCredentials {
 function getSwiggyMcpServers(): Record<string, { type: 'http'; url: string; headers: Record<string, string> }> {
   const servers: Record<string, { type: 'http'; url: string; headers: Record<string, string> }> = {};
   const swiggyConfigs = [
-    { name: 'swiggy-food', url: 'https://mcp.swiggy.com/food' },
-    { name: 'swiggy-instamart', url: 'https://mcp.swiggy.com/im' },
-    { name: 'swiggy-dineout', url: 'https://mcp.swiggy.com/dineout' },
+    { key: 'swiggy_food', credName: 'swiggy-food', url: 'https://mcp.swiggy.com/food' },
+    { key: 'swiggy_instamart', credName: 'swiggy-instamart', url: 'https://mcp.swiggy.com/im' },
+    { key: 'swiggy_dineout', credName: 'swiggy-dineout', url: 'https://mcp.swiggy.com/dineout' },
   ];
 
   try {
@@ -83,10 +83,10 @@ function getSwiggyMcpServers(): Record<string, { type: 'http'; url: string; head
     const creds: McporterCredentials = JSON.parse(fs.readFileSync(MCPORTER_CREDENTIALS_PATH, 'utf-8'));
 
     for (const config of swiggyConfigs) {
-      // Find the matching entry by serverName
-      const entry = Object.values(creds.entries).find(e => e.serverName === config.name);
+      // Find the matching entry by serverName (credentials use hyphens)
+      const entry = Object.values(creds.entries).find(e => e.serverName === config.credName);
       if (entry?.tokens?.access_token) {
-        servers[config.name] = {
+        servers[config.key] = {
           type: 'http' as const,
           url: config.url,
           headers: { Authorization: `Bearer ${entry.tokens.access_token}` },
