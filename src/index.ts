@@ -153,8 +153,8 @@ async function processGroupMessages(chatJid: string): Promise<boolean> {
 
   // For non-main groups, check if trigger is required and present
   if (!isMainGroup && group.requiresTrigger !== false) {
-    const hasTrigger = missedMessages.some((m) =>
-      TRIGGER_PATTERN.test(m.content.trim()),
+    const hasTrigger = missedMessages.some(
+      (m) => TRIGGER_PATTERN.test(m.content.trim()) || m.is_reply_to_bot,
     );
     if (!hasTrigger) return true;
   }
@@ -379,8 +379,9 @@ async function startMessageLoop(): Promise<void> {
           // Non-trigger messages accumulate in DB and get pulled as
           // context when a trigger eventually arrives.
           if (needsTrigger) {
-            const hasTrigger = groupMessages.some((m) =>
-              TRIGGER_PATTERN.test(m.content.trim()),
+            const hasTrigger = groupMessages.some(
+              (m) =>
+                TRIGGER_PATTERN.test(m.content.trim()) || m.is_reply_to_bot,
             );
             if (!hasTrigger) continue;
           }

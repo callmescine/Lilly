@@ -340,6 +340,28 @@ export class WhatsAppChannel implements Channel {
             ? fromMe
             : content.startsWith(`${ASSISTANT_NAME}:`);
 
+          // Detect replies to bot messages (quoted message from bot)
+          const contextInfo =
+            msg.message?.extendedTextMessage?.contextInfo ||
+            msg.message?.imageMessage?.contextInfo ||
+            msg.message?.videoMessage?.contextInfo ||
+            msg.message?.documentWithCaptionMessage?.message?.documentMessage
+              ?.contextInfo;
+          let isReplyToBot = false;
+          if (contextInfo?.quotedMessage) {
+            const quotedText =
+              contextInfo.quotedMessage.conversation ||
+              contextInfo.quotedMessage.extendedTextMessage?.text ||
+              '';
+            if (ASSISTANT_HAS_OWN_NUMBER) {
+              // If bot has own number, check if quoted message is from bot's JID
+              isReplyToBot = contextInfo.participant === this.sock.user?.id;
+            } else {
+              // Shared number: bot messages start with "AssistantName:"
+              isReplyToBot = quotedText.startsWith(`${ASSISTANT_NAME}:`);
+            }
+          }
+
           this.opts.onMessage(chatJid, {
             id: msg.key.id || '',
             chat_jid: chatJid,
@@ -349,6 +371,7 @@ export class WhatsAppChannel implements Channel {
             timestamp,
             is_from_me: fromMe,
             is_bot_message: isBotMessage,
+            is_reply_to_bot: isReplyToBot,
             media_type: mediaInfo?.type,
             media_path: mediaPath,
             media_mime_type: mediaMimeType,
