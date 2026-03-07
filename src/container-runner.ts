@@ -165,7 +165,12 @@ function buildVolumeMounts(
 
   // gogcli credentials (read-only, used for Google Workspace API access)
   // macOS stores in ~/Library/Application Support/gogcli/, Linux in ~/.config/gogcli/
-  const gogDirMac = path.join(homeDir, 'Library', 'Application Support', 'gogcli');
+  const gogDirMac = path.join(
+    homeDir,
+    'Library',
+    'Application Support',
+    'gogcli',
+  );
   const gogDirLinux = path.join(homeDir, '.config', 'gogcli');
   const gogDir = fs.existsSync(gogDirMac) ? gogDirMac : gogDirLinux;
   if (fs.existsSync(gogDir)) {
@@ -177,7 +182,12 @@ function buildVolumeMounts(
   }
 
   // Blinkit MCP auth state (read-write so login persists between sessions)
-  const blinkitDir = path.join(DATA_DIR, 'sessions', group.folder, '.blinkit_mcp');
+  const blinkitDir = path.join(
+    DATA_DIR,
+    'sessions',
+    group.folder,
+    '.blinkit_mcp',
+  );
   fs.mkdirSync(path.join(blinkitDir, 'cookies'), { recursive: true });
   mounts.push({
     hostPath: blinkitDir,
@@ -250,7 +260,12 @@ function buildVolumeMounts(
  * Secrets are never written to disk or mounted as files.
  */
 function readSecrets(): Record<string, string> {
-  return readEnvFile(['CLAUDE_CODE_OAUTH_TOKEN', 'ANTHROPIC_API_KEY', 'TENOR_API_KEY', 'GOG_KEYRING_PASSWORD']);
+  return readEnvFile([
+    'CLAUDE_CODE_OAUTH_TOKEN',
+    'ANTHROPIC_API_KEY',
+    'TENOR_API_KEY',
+    'GOG_KEYRING_PASSWORD',
+  ]);
 }
 
 function buildContainerArgs(

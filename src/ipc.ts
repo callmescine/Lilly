@@ -92,7 +92,12 @@ export function startIpcWatcher(deps: IpcDeps): void {
                     'Unauthorized IPC message attempt blocked',
                   );
                 }
-              } else if (data.type === 'media' && data.chatJid && data.mediaType && data.filePath) {
+              } else if (
+                data.type === 'media' &&
+                data.chatJid &&
+                data.mediaType &&
+                data.filePath
+              ) {
                 const targetGroup = registeredGroups[data.chatJid];
                 if (
                   isMain ||
@@ -113,9 +118,17 @@ export function startIpcWatcher(deps: IpcDeps): void {
                     fileName: data.fileName,
                   });
                   // Clean up staging file
-                  try { fs.unlinkSync(hostPath); } catch { /* ignore */ }
+                  try {
+                    fs.unlinkSync(hostPath);
+                  } catch {
+                    /* ignore */
+                  }
                   logger.info(
-                    { chatJid: data.chatJid, sourceGroup, mediaType: data.mediaType },
+                    {
+                      chatJid: data.chatJid,
+                      sourceGroup,
+                      mediaType: data.mediaType,
+                    },
                     'IPC media sent',
                   );
                 } else {

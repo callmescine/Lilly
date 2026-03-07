@@ -506,7 +506,8 @@ async function main(): Promise<void> {
     sendMedia: (jid, media) => {
       const channel = findChannel(channels, jid);
       if (!channel) throw new Error(`No channel for JID: ${jid}`);
-      if (!channel.sendMedia) throw new Error(`Channel ${channel.name} does not support media`);
+      if (!channel.sendMedia)
+        throw new Error(`Channel ${channel.name} does not support media`);
       return channel.sendMedia(jid, media);
     },
     registeredGroups: () => registeredGroups,

@@ -34,4 +34,11 @@ else
     echo "CLAUDE_CODE_OAUTH_TOKEN=$keychain_token" >> "$ENV_FILE"
 fi
 
+# Stop running nanoclaw containers so they respawn with the new token
+stale=$(docker ps --filter "name=nanoclaw-" --format "{{.Names}}" 2>/dev/null)
+if [ -n "$stale" ]; then
+    echo "$stale" | xargs docker stop 2>/dev/null
+    echo "$(date '+%Y-%m-%d %H:%M:%S') Stopped stale containers: $stale"
+fi
+
 echo "$(date '+%Y-%m-%d %H:%M:%S') OAuth token refreshed from Keychain"

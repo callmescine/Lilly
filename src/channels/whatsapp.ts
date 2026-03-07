@@ -42,28 +42,54 @@ const MIME_EXT_MAP: Record<string, string> = {
   'audio/mpeg': 'mp3',
   'audio/mp4': 'm4a',
   'application/pdf': 'pdf',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document': 'docx',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+    'docx',
   'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet': 'xlsx',
   'text/plain': 'txt',
 };
 
 function mimeToExt(mime: string): string {
-  return MIME_EXT_MAP[mime] || mime.split('/').pop()?.replace(/[^a-z0-9]/g, '') || 'bin';
+  return (
+    MIME_EXT_MAP[mime] ||
+    mime
+      .split('/')
+      .pop()
+      ?.replace(/[^a-z0-9]/g, '') ||
+    'bin'
+  );
 }
 
 type MediaType = 'image' | 'audio' | 'video' | 'document' | 'sticker';
 
-function detectMediaType(msg: WAMessage): { type: MediaType; mime: string; fileName?: string } | null {
+function detectMediaType(
+  msg: WAMessage,
+): { type: MediaType; mime: string; fileName?: string } | null {
   const m = msg.message;
   if (!m) return null;
-  if (m.imageMessage) return { type: 'image', mime: m.imageMessage.mimetype || 'image/jpeg' };
-  if (m.videoMessage) return { type: 'video', mime: m.videoMessage.mimetype || 'video/mp4' };
-  if (m.audioMessage) return { type: 'audio', mime: m.audioMessage.mimetype || 'audio/ogg; codecs=opus' };
-  if (m.stickerMessage) return { type: 'sticker', mime: m.stickerMessage.mimetype || 'image/webp' };
-  if (m.documentMessage) return { type: 'document', mime: m.documentMessage.mimetype || 'application/octet-stream', fileName: m.documentMessage.fileName || undefined };
+  if (m.imageMessage)
+    return { type: 'image', mime: m.imageMessage.mimetype || 'image/jpeg' };
+  if (m.videoMessage)
+    return { type: 'video', mime: m.videoMessage.mimetype || 'video/mp4' };
+  if (m.audioMessage)
+    return {
+      type: 'audio',
+      mime: m.audioMessage.mimetype || 'audio/ogg; codecs=opus',
+    };
+  if (m.stickerMessage)
+    return { type: 'sticker', mime: m.stickerMessage.mimetype || 'image/webp' };
+  if (m.documentMessage)
+    return {
+      type: 'document',
+      mime: m.documentMessage.mimetype || 'application/octet-stream',
+      fileName: m.documentMessage.fileName || undefined,
+    };
   if (m.documentWithCaptionMessage?.message?.documentMessage) {
     const doc = m.documentWithCaptionMessage.message.documentMessage;
-    return { type: 'document', mime: doc.mimetype || 'application/octet-stream', fileName: doc.fileName || undefined };
+    return {
+      type: 'document',
+      mime: doc.mimetype || 'application/octet-stream',
+      fileName: doc.fileName || undefined,
+    };
   }
   return null;
 }
@@ -241,7 +267,8 @@ export class WhatsAppChannel implements Channel {
             msg.message?.extendedTextMessage?.text ||
             msg.message?.imageMessage?.caption ||
             msg.message?.videoMessage?.caption ||
-            msg.message?.documentWithCaptionMessage?.message?.documentMessage?.caption ||
+            msg.message?.documentWithCaptionMessage?.message?.documentMessage
+              ?.caption ||
             '';
 
           // Detect media
@@ -256,10 +283,15 @@ export class WhatsAppChannel implements Channel {
           let mediaFileName: string | undefined;
           if (mediaInfo) {
             try {
-              const buffer = await downloadMediaMessage(msg, 'buffer', {}, {
-                logger,
-                reuploadRequest: this.sock.updateMediaMessage,
-              });
+              const buffer = await downloadMediaMessage(
+                msg,
+                'buffer',
+                {},
+                {
+                  logger,
+                  reuploadRequest: this.sock.updateMediaMessage,
+                },
+              );
               const ext = mimeToExt(mediaInfo.mime);
               const date = new Date().toISOString().split('T')[0];
               const filename = `${date}-${msg.key.id || Date.now()}.${ext}`;
@@ -270,9 +302,15 @@ export class WhatsAppChannel implements Channel {
               mediaPath = `/workspace/group/media/${filename}`;
               mediaMimeType = mediaInfo.mime;
               mediaFileName = mediaInfo.fileName;
-              logger.info({ chatJid, mediaType: mediaInfo.type, filename }, 'Media downloaded');
+              logger.info(
+                { chatJid, mediaType: mediaInfo.type, filename },
+                'Media downloaded',
+              );
             } catch (err) {
-              logger.error({ chatJid, mediaType: mediaInfo.type, err }, 'Failed to download media');
+              logger.error(
+                { chatJid, mediaType: mediaInfo.type, err },
+                'Failed to download media',
+              );
             }
 
             // For media-only messages (no caption), set a descriptor
@@ -363,7 +401,10 @@ export class WhatsAppChannel implements Channel {
     if (media.fileName) msgContent.fileName = media.fileName;
 
     await this.sock.sendMessage(jid, msgContent);
-    logger.info({ jid, type: media.type, size: media.data.length }, 'Media sent');
+    logger.info(
+      { jid, type: media.type, size: media.data.length },
+      'Media sent',
+    );
   }
 
   isConnected(): boolean {
