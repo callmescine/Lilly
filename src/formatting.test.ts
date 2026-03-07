@@ -120,8 +120,13 @@ describe('TRIGGER_PATTERN', () => {
     expect(TRIGGER_PATTERN.test(`@${upper} hello`)).toBe(true);
   });
 
-  it('does not match when not at start of message', () => {
-    expect(TRIGGER_PATTERN.test(`hello @${name}`)).toBe(false);
+  it('matches @name anywhere in message', () => {
+    expect(TRIGGER_PATTERN.test(`hello @${name}`)).toBe(true);
+  });
+
+  it('matches name without @ prefix', () => {
+    expect(TRIGGER_PATTERN.test(`${name} help me`)).toBe(true);
+    expect(TRIGGER_PATTERN.test(`hey ${name} what's up`)).toBe(true);
   });
 
   it('does not match partial name like @NameExtra (word boundary)', () => {
@@ -136,8 +141,11 @@ describe('TRIGGER_PATTERN', () => {
     expect(TRIGGER_PATTERN.test(`@${name}`)).toBe(true);
   });
 
+  it('matches name alone without @', () => {
+    expect(TRIGGER_PATTERN.test(`${name}`)).toBe(true);
+  });
+
   it('matches with leading whitespace after trim', () => {
-    // The actual usage trims before testing: TRIGGER_PATTERN.test(m.content.trim())
     expect(TRIGGER_PATTERN.test(`@${name} hey`.trim())).toBe(true);
   });
 });
