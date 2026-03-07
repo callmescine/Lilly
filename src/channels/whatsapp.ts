@@ -142,6 +142,7 @@ export class WhatsAppChannel implements Channel {
         keys: makeCacheableSignalKeyStore(state.keys, logger),
       },
       printQRInTerminal: false,
+      markOnlineOnConnect: false,
       logger,
       browser: Browsers.macOS('Chrome'),
     });
@@ -192,8 +193,10 @@ export class WhatsAppChannel implements Channel {
         this.connected = true;
         logger.info('Connected to WhatsApp');
 
-        // Announce availability so WhatsApp relays subsequent presence updates (typing indicators)
-        this.sock.sendPresenceUpdate('available').catch((err) => {
+        // Mark as unavailable so WhatsApp still delivers notifications to the phone.
+        // 'unavailable' keeps the connection alive for receiving messages but tells
+        // WhatsApp no device is actively viewing chats, preserving mobile notifications.
+        this.sock.sendPresenceUpdate('unavailable').catch((err) => {
           logger.warn({ err }, 'Failed to send presence update');
         });
 

@@ -67,6 +67,13 @@ Claude OAuth tokens expire and rotate frequently. Lilly includes a launchd job t
 - Stops any running containers with the stale token so they respawn with the new one
 - Zero downtime — NanoClaw itself never restarts, containers are stateless (all files, sessions, and memory are bind-mounted from the host)
 
+### 📱 Phone Notifications Preserved
+
+A common problem with WhatsApp Web bots — they mark your device as "online," which suppresses mobile notifications. Lilly fixes this:
+
+- Connects with `markOnlineOnConnect: false` so WhatsApp doesn't think you're active on another device
+- Sets presence to `unavailable` — messages still flow in, but your phone keeps buzzing
+
 ### 🛒 Integrated Services
 
 Pre-configured MCP integrations:
