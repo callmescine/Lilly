@@ -60,11 +60,12 @@ NanoClaw agents work silently until done. Lilly keeps you posted:
 
 ### 🔑 Auto OAuth Token Refresh
 
-Claude OAuth tokens expire. Lilly includes a launchd job that:
+Claude OAuth tokens expire and rotate frequently. Lilly includes a launchd job that:
 
-- Reads the fresh token from macOS Keychain every 30 minutes
+- Reads the fresh token from macOS Keychain every 5 minutes
 - Updates `.env` only if the token has changed
-- Zero downtime — no restart needed, new containers pick up the fresh token automatically
+- Stops any running containers with the stale token so they respawn with the new one
+- Zero downtime — NanoClaw itself never restarts, containers are stateless (all files, sessions, and memory are bind-mounted from the host)
 
 ### 🛒 Integrated Services
 
